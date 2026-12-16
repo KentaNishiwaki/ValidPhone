@@ -1,10 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
 /// Registration state of the SIP account.
 enum RegState { none, progress, ok, failed, cleared }
+
+/// Whether a closed / locked app can ring (push relay mode).
+enum PushState { none, off, noToken, pending, ready }
 
 /// What the UI needs to know about the current call.
 class CallInfo {
@@ -90,7 +93,7 @@ class AccountSettings {
 }
 
 /// Talks to the native phone engine (Linphone on iOS) over platform channels.
-class PhoneService extends ChangeNotifier {
+class PhoneService extends ChangeNotifier with WidgetsBindingObserver {
   PhoneService({MethodChannel? methods, EventChannel? events})
       : _methods = methods ?? const MethodChannel('jp.validcode.validphone/phone'),
         _events = events ?? const EventChannel('jp.validcode.validphone/phone_events');
@@ -103,6 +106,7 @@ class PhoneService extends ChangeNotifier {
   AccountSettings? account;
   RegState regState = RegState.none;
   String regMessage = '';
+  PushState pushState = PushState.none;
   CallInfo call = CallInfo.idle;
 
   /// Set when the server rejected our credentials; the UI asks for the password.
@@ -110,15 +114,30 @@ class PhoneService extends ChangeNotifier {
 
   Future<void> init() async {
     _sub = _events.receiveBroadcastStream().listen(_onEvent);
-    final acc = await _methods.invokeMapMethod<String, dynamic>('getAccount');
-    if (acc != null) {
-      account = AccountSettings.fromMap(acc);
-      regState = _parseReg(acc['registration'] as String?);
-    }
+    WidgetsBinding.instance.addObserver(this);
+    await _loadAccount();
     final c = await _methods.invokeMapMethod<String, dynamic>('getCall');
     if (c != null) call = CallInfo.fromMap(c);
     loaded = true;
     notifyListeners();
+  }
+
+  Future<void> _loadAccount() async {
+    final acc = await _methods.invokeMapMethod<String, dynamic>('getAccount');
+    if (acc != null) {
+      account = AccountSettings.fromMap(acc);
+      regState = _parseReg(acc['registration'] as String?);
+      pushState = _parsePush(acc['push'] as String?);
+    }
+  }
+
+  /// Back from background: show the current registration state right away
+  /// (the native side also re-registers).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && loaded && account != null) {
+      _loadAccount().then((_) => notifyListeners());
+    }
   }
 
   void _onEvent(dynamic e) {
@@ -127,6 +146,7 @@ class PhoneService extends ChangeNotifier {
       case 'registration':
         regState = _parseReg(e['state'] as String?);
         regMessage = e['message'] as String? ?? '';
+        if (e['push'] is String) pushState = _parsePush(e['push'] as String);
         if (e['authFailed'] == true) authFailed = true;
         if (regState == RegState.ok) authFailed = false;
       case 'call':
@@ -152,6 +172,14 @@ class PhoneService extends ChangeNotifier {
         _ => RegState.none,
       };
 
+  PushState _parsePush(String? s) => switch (s) {
+        'off' => PushState.off,
+        'noToken' => PushState.noToken,
+        'pending' => PushState.pending,
+        'ready' => PushState.ready,
+        _ => PushState.none,
+      };
+
   Future<void> saveAccount(AccountSettings s) async {
     await _methods.invokeMethod('saveAccount', s.toMap());
     account = s..password = '';
@@ -171,6 +199,7 @@ class PhoneService extends ChangeNotifier {
     await _methods.invokeMethod('removeAccount');
     account = null;
     regState = RegState.none;
+    pushState = PushState.none;
     notifyListeners();
   }
 
@@ -187,6 +216,7 @@ class PhoneService extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     super.dispose();
   }

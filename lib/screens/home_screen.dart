@@ -165,16 +165,41 @@ class _RegistrationBanner extends StatelessWidget {
       _ => (Colors.grey, '未接続'),
     };
     final a = phone.account;
+    final push = switch (phone.pushState) {
+      PushState.ready => (Icons.notifications_active, Colors.green, '閉じていても着信: 準備OK'),
+      PushState.pending => (Icons.notifications_paused, Colors.orange, '閉じていても着信: 登録中…'),
+      PushState.noToken => (Icons.notifications_off, Colors.red, '閉じていても着信: プッシュ未取得(通知の許可・署名を確認)'),
+      PushState.off => (Icons.notifications_off, Colors.grey, '閉じていても着信: オフ(アプリ表示中のみ着信)'),
+      PushState.none => null,
+    };
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       color: color.withValues(alpha: 0.12),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.circle, size: 12, color: color),
-          const SizedBox(width: 8),
-          Expanded(child: Text('${a?.username ?? ''}@${a?.domain ?? ''}  $text', overflow: TextOverflow.ellipsis)),
-          if (a?.usePushProxy == true) const Icon(Icons.notifications_active, size: 16),
+          Row(
+            children: [
+              Icon(Icons.circle, size: 12, color: color),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${a?.username ?? ''}@${a?.domain ?? ''}  $text', overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+          if (push != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  Icon(push.$1, size: 14, color: push.$2),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(push.$3,
+                        style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

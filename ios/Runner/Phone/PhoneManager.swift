@@ -9,6 +9,7 @@
 
 import Foundation
 import AVFoundation
+import UIKit
 import linphonesw
 
 /// Account settings entered by the user. Persisted by Linphone itself
@@ -98,6 +99,23 @@ final class PhoneManager {
     core.addDelegate(delegate: coreDelegate)
 
     do { try core.start() } catch { NSLog("[ValidPhone] core.start failed: \(error)") }
+
+    // iOS suspends the app (and its SIP socket) shortly after it leaves the
+    // screen. Incoming calls then arrive by VoIP push (push relay mode).
+    // When the user comes back, re-register at once instead of waiting for
+    // the next refresh, so the status and outgoing calls work immediately.
+    NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.onEnterForeground()
+    }
+  }
+
+  private func onEnterForeground() {
+    guard let core = core, core.defaultAccount != nil else { return }
+    NSLog("[ValidPhone] foreground: refreshing registration")
+    core.refreshRegisters()
+    emitRegistration()
   }
 
   private var appVersion: String {
@@ -180,6 +198,7 @@ final class PhoneManager {
     guard core.defaultAccount != nil,
           var ui = UserDefaults.standard.dictionary(forKey: "accountUi") else { return nil }
     ui["registration"] = registrationString(core.defaultAccount?.state ?? .None)
+    ui["push"] = pushStatus()
     return ui
   }
 
@@ -206,13 +225,37 @@ final class PhoneManager {
   }
 
   private func onRegistrationChanged(account: Account, state: RegistrationState, message: String) {
-    NSLog("[ValidPhone] registration \(state): \(message)")
-    var event: [String: Any] = ["type": "registration", "state": registrationString(state), "message": message]
+    NSLog("[ValidPhone] registration \(state): \(message) contact=\(account.contactAddress?.asStringUriOnly() ?? "-") push=\(pushStatus())")
+    var event: [String: Any] = [
+      "type": "registration", "state": registrationString(state), "message": message, "push": pushStatus(),
+    ]
     if state == .Failed, let error = account.errorInfo,
        error.protocolCode == 401 || error.protocolCode == 403 || error.reason == .Unauthorized || error.reason == .Forbidden {
       event["authFailed"] = true
     }
     emit(event)
+  }
+
+  private func emitRegistration() {
+    guard let account = core.defaultAccount else { return }
+    emit(["type": "registration", "state": registrationString(account.state), "message": "", "push": pushStatus()])
+  }
+
+  /// Whether a closed / locked app can ring, shown on the home screen.
+  /// - "off": push relay disabled (rings only while the app is open)
+  /// - "noToken": iOS has not given a VoIP push token yet
+  /// - "pending": token present, waiting for the REGISTER that carries it
+  /// - "ready": registered through the relay with pn-prid / pn-provider / pn-param
+  func pushStatus() -> String {
+    guard let account = core.defaultAccount, let params = account.params else { return "none" }
+    if !params.pushNotificationAllowed { return "off" }
+    if account.state == .Ok, let contact = account.contactAddress,
+       contact.hasUriParam(uriParamName: "pn-prid"),
+       !contact.getUriParam(uriParamName: "pn-prid").isEmpty {
+      return "ready"
+    }
+    if (params.pushNotificationConfig?.voipToken ?? "").isEmpty { return "noToken" }
+    return "pending"
   }
 
   private func registrationString(_ s: RegistrationState) -> String {

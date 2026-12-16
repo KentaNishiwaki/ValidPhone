@@ -41,6 +41,23 @@ Xcode で開く場合は `ios/Runner.xcworkspace`。初回は Linphone SDK(約�
 - 最小 iOS: 15.0(iPad Air 2 / iOS 15.8 で確認するため)
 - APNs: 開発署名のビルドは `apns.dev`、App Store / TestFlight は `apns` を自動選択
 
+## 閉じたアプリへの着信(プッシュ)
+
+- アカウント設定で「アプリを閉じていても着信する」をオン → `pbx.validcode.jp:5070`(Flexisip)へ TCP で登録し、
+  Contact に `pn-provider` / `pn-prid` / `pn-param` が付く(Linphone SDK が PushKit トークンから自動生成)。
+- ホーム画面の2行目に状態を表示: 「準備OK」= プッシュ情報付きで登録済み。「プッシュ未取得」= iOS から VoIP トークンが来ていない。
+- iOS はアプリが画面から消えると数秒で SIP 接続を止める。これは正常で、着信は VoIP プッシュ → CallKit で受ける。
+  アプリに戻ると即座に再登録する。
+- PBX(FreePBX/Asterisk)側: プッシュ利用の内線は **Qualify Frequency = 0**(OPTIONS による死活監視をしない)。
+  Asterisk は到達不能(Unavailable)と判定した Contact には発信しないため、アプリを閉じると着信しなくなる。
+
+### テスト手順
+
+1. `flutter run --release` で端末にインストールし、設定でプッシュ中継をオン → 保存して接続
+2. ホーム画面が「接続済み」「閉じていても着信: 準備OK」になるのを確認
+3. アプリを上スワイプで終了(または画面ロック)し、1分以上待つ
+4. 別の内線から発信 → ロック画面/CallKit で着信し、応答して通話できること
+
 ## 秘密情報
 
 証明書(.p12 / .pem / .p8)、プロビジョニングプロファイル、パスワードはコミットしない(`.gitignore` 済み)。
