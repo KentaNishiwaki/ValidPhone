@@ -67,7 +67,9 @@ final class PhoneBridge: NSObject, FlutterStreamHandler {
       case "resetMissedCalls":
         phone.resetMissedCalls(); result(nil)
       case "getVersion":
-        result(["sdk": linphoneVersion, "apns": PhoneManager.apnsProvider])
+        let info = Bundle.main.infoDictionary
+        let app = "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+        result(["sdk": linphoneVersion, "apns": PhoneManager.apnsProvider, "app": app])
       default:
         result(FlutterMethodNotImplemented)
       }

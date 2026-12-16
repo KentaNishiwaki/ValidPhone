@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../licenses.dart';
+
 /// Valid Code contact details and the note about the push relay server,
 /// shown at the bottom of the account screen.
 class ContactCard extends StatelessWidget {
@@ -84,6 +86,81 @@ class ContactCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Open source notice required by the AGPL (app + Linphone SDK), in English.
+class OpenSourceCard extends StatelessWidget {
+  const OpenSourceCard({super.key, this.appVersion = ''});
+
+  final String appVersion;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final small = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Open Source Licenses', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 8),
+            const Text(
+              'ValidPhone is free software: you can redistribute it and/or modify it under the terms of '
+              'the GNU Affero General Public License version 3 (AGPL-3.0). It is distributed in the hope '
+              'that it will be useful, but WITHOUT ANY WARRANTY.',
+            ),
+            const SizedBox(height: 4),
+            Text(OpenSource.appLegalese.split('\n').first, style: small),
+            const SizedBox(height: 8),
+            const Text(
+              'This app uses the Linphone SDK (liblinphone 5.5), Copyright (C) Belledonne Communications SARL, '
+              'licensed under the AGPL-3.0. Linphone is a registered trademark of Belledonne Communications.',
+            ),
+            const SizedBox(height: 8),
+            Text('Bundled components', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 4),
+            for (final c in OpenSource.components)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text('• ${c.$1} — ${c.$3}', style: small),
+              ),
+            Text('• Flutter and Dart packages — see "All licenses"', style: small),
+            const SizedBox(height: 4),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.code),
+              title: const Text('Source code (ValidPhone)'),
+              subtitle: const Text(OpenSource.appSource),
+              onTap: () => launchUrl(Uri.parse(OpenSource.appSource)),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.code),
+              title: const Text('Source code (Linphone SDK)'),
+              subtitle: const Text(OpenSource.linphoneSource),
+              onTap: () => launchUrl(Uri.parse(OpenSource.linphoneSource)),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('All licenses'),
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'ValidPhone',
+                applicationVersion: appVersion,
+                applicationLegalese: OpenSource.appLegalese,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

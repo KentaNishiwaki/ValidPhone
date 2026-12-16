@@ -98,7 +98,7 @@ class AccountSettings {
   /// Port of the push relay (Flexisip) next to the PBX.
   static const defaultProxyPort = 5070;
 
-  /// "<SIP server host>:5070": the push relay address used unless the user changes it.
+  /// `<SIP server host>:5070`: the push relay address used unless the user changes it.
   static String defaultProxyFor(String domain) {
     final host = domain.trim().split(':').first;
     return host.isEmpty ? '' : '$host:$defaultProxyPort';

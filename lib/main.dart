@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'licenses.dart';
 import 'phone/phone_service.dart';
 import 'screens/account_screen.dart';
 import 'screens/call_screen.dart';
@@ -7,6 +8,7 @@ import 'screens/home_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  OpenSource.register();
   final phone = PhoneService();
   phone.init();
   runApp(ValidPhoneApp(phone: phone));

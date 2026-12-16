@@ -24,8 +24,9 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _saving = false;
   bool _hidePassword = true;
 
-  /// The relay field follows the SIP server ("<host>:5070") until the user edits it.
+  /// The relay field follows the SIP server (`<host>:5070`) until the user edits it.
   bool _proxyEdited = false;
+  String _appVersion = '';
 
   @override
   void initState() {
@@ -52,6 +53,9 @@ class _AccountScreenState extends State<AccountScreen> {
     );
     _proxyEdited = _proxy.text.isNotEmpty && _proxy.text != AccountSettings.defaultProxyFor(_s.domain);
     _domain.addListener(_syncProxy);
+    widget.phone.version().then((v) {
+      if (mounted && v != null) setState(() => _appVersion = v['app'] as String? ?? '');
+    }).catchError((_) {});
   }
 
   void _syncProxy() {
@@ -209,6 +213,8 @@ class _AccountScreenState extends State<AccountScreen> {
               ],
               const SizedBox(height: 24),
               const ContactCard(),
+              const SizedBox(height: 8),
+              OpenSourceCard(appVersion: _appVersion),
             ],
           ),
         ),
