@@ -93,6 +93,9 @@ final class PhoneManager {
       onCallStateChanged: { [weak self] core, call, state, message in
         self?.onCallStateChanged(call: call, state: state, message: message)
       },
+      onCallLogUpdated: { [weak self] _, _ in
+        self?.emitCallLogsChanged()
+      },
       onAccountRegistrationStateChanged: { [weak self] core, account, state, message in
         self?.onRegistrationChanged(account: account, state: state, message: message)
       })
@@ -267,6 +270,73 @@ final class PhoneManager {
     case .Refreshing: return "progress"
     default: return "none"
     }
+  }
+
+  // MARK: - Call history
+
+  /// Call history for the history tab, newest first.
+  /// Linphone keeps it in its own database in the app container.
+  func callLogs(limit: Int = 300) -> [[String: Any]] {
+    let logs = core.callLogs.sorted { $0.startDate > $1.startDate }
+    // Outgoing calls usually carry no display name: reuse the name seen
+    // on another call with the same extension.
+    var names: [String: String] = [:]
+    for log in logs {
+      if let a = log.remoteAddress, let user = a.username, let name = a.displayName, !name.isEmpty,
+         names[user] == nil {
+        names[user] = name
+      }
+    }
+    return logs.prefix(limit).map { log in
+      let a = log.remoteAddress
+      let user = a?.username ?? ""
+      let name = (a?.displayName).flatMap { $0.isEmpty ? nil : $0 } ?? names[user] ?? ""
+      return [
+        "id": log.callId ?? "",
+        "direction": log.dir == .Outgoing ? "outgoing" : "incoming",
+        "status": PhoneManager.callLogStatus(log),
+        "remote": user,
+        "remoteName": name,
+        "remoteUri": a?.asStringUriOnly() ?? "",
+        "startMs": Int(log.startDate) * 1000,
+        "duration": log.duration,
+      ]
+    }
+  }
+
+  private static func callLogStatus(_ log: CallLog) -> String {
+    switch log.status {
+    case .Success: return "answered"
+    case .Missed: return "missed"
+    // An incoming call the caller gave up on before we answered is a missed call.
+    case .Aborted, .EarlyAborted: return log.dir == .Incoming ? "missed" : "canceled"
+    case .Declined: return "declined"
+    case .AcceptedElsewhere: return "answeredElsewhere"
+    case .DeclinedElsewhere: return "declined"
+    }
+  }
+
+  var missedCallsCount: Int { core.missedCallsCount }
+
+  func resetMissedCalls() {
+    core.resetMissedCallsCount()
+    emitCallLogsChanged()
+  }
+
+  func deleteCallLog(id: String) {
+    guard !id.isEmpty, let log = core.findCallLogFromCallId(callId: id) else { return }
+    core.removeCallLog(callLog: log)
+    emitCallLogsChanged()
+  }
+
+  func clearCallLogs() {
+    core.clearCallLogs()
+    core.resetMissedCallsCount()
+    emitCallLogsChanged()
+  }
+
+  private func emitCallLogsChanged() {
+    emit(["type": "callLogs", "missed": core.missedCallsCount])
   }
 
   // MARK: - Calls

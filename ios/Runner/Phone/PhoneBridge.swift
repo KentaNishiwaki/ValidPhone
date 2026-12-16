@@ -58,6 +58,14 @@ final class PhoneBridge: NSObject, FlutterStreamHandler {
         phone.setSpeaker(args["on"] as? Bool ?? false); result(nil)
       case "sendDtmf":
         phone.sendDtmf(args["digit"] as? String ?? ""); result(nil)
+      case "getCallLogs":
+        result(["logs": phone.callLogs(), "missed": phone.missedCallsCount])
+      case "deleteCallLog":
+        phone.deleteCallLog(id: args["id"] as? String ?? ""); result(nil)
+      case "clearCallLogs":
+        phone.clearCallLogs(); result(nil)
+      case "resetMissedCalls":
+        phone.resetMissedCalls(); result(nil)
       case "getVersion":
         result(["sdk": linphoneVersion, "apns": PhoneManager.apnsProvider])
       default:

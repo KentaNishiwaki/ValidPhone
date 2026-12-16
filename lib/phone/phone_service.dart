@@ -46,6 +46,42 @@ class CallInfo {
       );
 }
 
+/// One entry of the call history.
+class CallLogEntry {
+  const CallLogEntry({
+    required this.id,
+    required this.outgoing,
+    required this.status,
+    required this.remote,
+    required this.remoteName,
+    required this.start,
+    required this.duration,
+  });
+
+  final String id;
+  final bool outgoing;
+
+  /// answered | missed | declined | canceled | answeredElsewhere
+  final String status;
+  final String remote;
+  final String remoteName;
+  final DateTime start;
+  final Duration duration;
+
+  bool get missed => !outgoing && status == 'missed';
+  String get displayName => remoteName.isNotEmpty ? remoteName : (remote.isNotEmpty ? remote : '不明');
+
+  factory CallLogEntry.fromMap(Map<dynamic, dynamic> m) => CallLogEntry(
+        id: m['id'] as String? ?? '',
+        outgoing: m['direction'] == 'outgoing',
+        status: m['status'] as String? ?? 'answered',
+        remote: m['remote'] as String? ?? '',
+        remoteName: m['remoteName'] as String? ?? '',
+        start: DateTime.fromMillisecondsSinceEpoch((m['startMs'] as num? ?? 0).toInt()),
+        duration: Duration(seconds: (m['duration'] as num? ?? 0).toInt()),
+      );
+}
+
 /// Account settings entered in the account screen.
 class AccountSettings {
   AccountSettings({
@@ -108,6 +144,8 @@ class PhoneService extends ChangeNotifier with WidgetsBindingObserver {
   String regMessage = '';
   PushState pushState = PushState.none;
   CallInfo call = CallInfo.idle;
+  List<CallLogEntry> callLogs = const [];
+  int missedCalls = 0;
 
   /// Set when the server rejected our credentials; the UI asks for the password.
   bool authFailed = false;
@@ -118,6 +156,7 @@ class PhoneService extends ChangeNotifier with WidgetsBindingObserver {
     await _loadAccount();
     final c = await _methods.invokeMapMethod<String, dynamic>('getCall');
     if (c != null) call = CallInfo.fromMap(c);
+    await _loadCallLogs();
     loaded = true;
     notifyListeners();
   }
@@ -136,8 +175,18 @@ class PhoneService extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && loaded && account != null) {
-      _loadAccount().then((_) => notifyListeners());
+      Future.wait([_loadAccount(), _loadCallLogs()]).then((_) => notifyListeners());
     }
+  }
+
+  Future<void> _loadCallLogs() async {
+    final r = await _methods.invokeMapMethod<String, dynamic>('getCallLogs');
+    if (r == null) return;
+    callLogs = [
+      for (final m in (r['logs'] as List? ?? const []))
+        if (m is Map) CallLogEntry.fromMap(m),
+    ];
+    missedCalls = (r['missed'] as num? ?? 0).toInt();
   }
 
   void _onEvent(dynamic e) {
@@ -149,6 +198,9 @@ class PhoneService extends ChangeNotifier with WidgetsBindingObserver {
         if (e['push'] is String) pushState = _parsePush(e['push'] as String);
         if (e['authFailed'] == true) authFailed = true;
         if (regState == RegState.ok) authFailed = false;
+      case 'callLogs':
+        missedCalls = (e['missed'] as num? ?? missedCalls).toInt();
+        _loadCallLogs().then((_) => notifyListeners());
       case 'call':
         call = CallInfo.fromMap(e);
         if (call.state == 'ended') {
@@ -210,6 +262,27 @@ class PhoneService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setHeld(bool v) => _methods.invokeMethod('setHeld', {'held': v});
   Future<void> setSpeaker(bool v) => _methods.invokeMethod('setSpeaker', {'on': v});
   Future<void> sendDtmf(String d) => _methods.invokeMethod('sendDtmf', {'digit': d});
+
+  Future<void> deleteCallLog(CallLogEntry e) async {
+    callLogs = [for (final l in callLogs) if (l.id != e.id) l];
+    notifyListeners();
+    await _methods.invokeMethod('deleteCallLog', {'id': e.id});
+  }
+
+  Future<void> clearCallLogs() async {
+    callLogs = const [];
+    missedCalls = 0;
+    notifyListeners();
+    await _methods.invokeMethod('clearCallLogs');
+  }
+
+  /// The user looked at the history: clear the missed-call badge.
+  Future<void> resetMissedCalls() async {
+    if (missedCalls == 0) return;
+    missedCalls = 0;
+    notifyListeners();
+    await _methods.invokeMethod('resetMissedCalls');
+  }
 
   Future<Map<String, dynamic>?> version() =>
       _methods.invokeMapMethod<String, dynamic>('getVersion');

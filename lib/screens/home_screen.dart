@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../phone/phone_service.dart';
 import 'account_screen.dart';
 import 'dialpad.dart';
+import 'history_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.phone});
@@ -15,7 +16,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String _number = '';
+  int _tab = 0;
   bool _askingPassword = false;
 
   @override
@@ -33,6 +34,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onPhoneChanged() {
     if (widget.phone.authFailed && !_askingPassword && mounted) _askPassword();
+    // Missed calls that arrive while the history tab is open count as seen.
+    if (_tab == 1 && widget.phone.missedCalls > 0) widget.phone.resetMissedCalls();
   }
 
   /// Authentication failed: let the user re-enter the password.
@@ -71,6 +74,101 @@ class _HomeScreenState extends State<HomeScreen> {
     _askingPassword = false;
   }
 
+  void _onTab(int i) {
+    setState(() => _tab = i);
+    if (i == 1) widget.phone.resetMissedCalls();
+  }
+
+  Future<void> _confirmClear() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('履歴をすべて削除'),
+        content: const Text('この端末の通話履歴をすべて削除します。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('キャンセル')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('削除')),
+        ],
+      ),
+    );
+    if (ok == true) await widget.phone.clearCallLogs();
+  }
+
+  /// Call back from the history tab: dial right away.
+  Future<void> _callBack(String number) async {
+    try {
+      await widget.phone.dial(number);
+    } on PlatformException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? '発信できませんでした')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.phone;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_tab == 0 ? 'ValidPhone' : '履歴'),
+        actions: [
+          if (_tab == 1 && p.callLogs.isNotEmpty)
+            IconButton(icon: const Icon(Icons.delete_sweep_outlined), tooltip: '履歴をすべて削除', onPressed: _confirmClear),
+          IconButton(
+            icon: const Icon(Icons.settings),
+            tooltip: 'アカウント',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountScreen(phone: p))),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _RegistrationBanner(phone: p),
+            Expanded(
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  DialTab(phone: p),
+                  HistoryTab(phone: p, onCall: _callBack),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: _onTab,
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.dialpad), label: 'ダイアル'),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: p.missedCalls > 0,
+              label: Text('${p.missedCalls}'),
+              child: const Icon(Icons.history),
+            ),
+            label: '履歴',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The dial pad (unchanged from the previous single-screen layout).
+class DialTab extends StatefulWidget {
+  const DialTab({super.key, required this.phone});
+
+  final PhoneService phone;
+
+  @override
+  State<DialTab> createState() => _DialTabState();
+}
+
+class _DialTabState extends State<DialTab> {
+  String _number = '';
+
   Future<void> _dial() async {
     if (_number.isEmpty) return;
     try {
@@ -85,67 +183,59 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final p = widget.phone;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('ValidPhone'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings),
-            tooltip: 'アカウント',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => AccountScreen(phone: p)),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _RegistrationBanner(phone: p),
-            Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(
-                    _number.isEmpty ? '番号を入力' : _number,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          color: _number.isEmpty ? Colors.grey : null,
-                        ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+    return ListenableBuilder(
+      listenable: p,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, box) {
+          // Shrink the keypad on short screens (small iPhones, iPad landscape
+          // split view) so that the number, keypad and call button all fit.
+          final keypadWidth = ((box.maxHeight - 180) / (4 / 4.5)).clamp(200.0, 360.0);
+          return Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      _number.isEmpty ? '番号を入力' : _number,
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(color: _number.isEmpty ? Colors.grey : null),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),
-            ),
-            Dialpad(onDigit: (d) => setState(() => _number += d)),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  const SizedBox(width: 56),
-                  FloatingActionButton.large(
-                    heroTag: 'dial',
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                    onPressed: p.regState == RegState.ok ? _dial : null,
-                    child: const Icon(Icons.call),
-                  ),
-                  SizedBox(
-                    width: 56,
-                    child: IconButton(
-                      icon: const Icon(Icons.backspace_outlined),
-                      onPressed: _number.isEmpty
-                          ? null
-                          : () => setState(() => _number = _number.substring(0, _number.length - 1)),
-                      onLongPress: () => setState(() => _number = ''),
+              Dialpad(maxWidth: keypadWidth, onDigit: (d) => setState(() => _number += d)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    const SizedBox(width: 56),
+                    FloatingActionButton.large(
+                      heroTag: 'dial',
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                      onPressed: p.regState == RegState.ok ? _dial : null,
+                      child: const Icon(Icons.call),
                     ),
-                  ),
-                ],
+                    SizedBox(
+                      width: 56,
+                      child: IconButton(
+                        icon: const Icon(Icons.backspace_outlined),
+                        onPressed: _number.isEmpty
+                            ? null
+                            : () => setState(() => _number = _number.substring(0, _number.length - 1)),
+                        onLongPress: () => setState(() => _number = ''),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -194,8 +284,7 @@ class _RegistrationBanner extends StatelessWidget {
                   Icon(push.$1, size: 14, color: push.$2),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(push.$3,
-                        style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
+                    child: Text(push.$3, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
                   ),
                 ],
               ),

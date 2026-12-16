@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 class Dialpad extends StatelessWidget {
-  const Dialpad({super.key, required this.onDigit});
+  const Dialpad({super.key, required this.onDigit, this.maxWidth = 360});
 
   final ValueChanged<String> onDigit;
+
+  /// The keypad is 4 rows of keys, each 1/4.5 of this width tall.
+  final double maxWidth;
 
   static const _keys = [
     ['1', ''], ['2', 'ABC'], ['3', 'DEF'],
@@ -15,7 +18,7 @@ class Dialpad extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 360),
+      constraints: BoxConstraints(maxWidth: maxWidth),
       child: GridView.count(
         crossAxisCount: 3,
         shrinkWrap: true,
