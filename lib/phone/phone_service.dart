@@ -92,10 +92,17 @@ class AccountSettings {
     this.displayName = '',
     this.transport = 'udp',
     this.usePushProxy = true,
-    this.proxyAddress = defaultProxy,
+    this.proxyAddress = '',
   });
 
-  static const defaultProxy = 'pbx.validcode.jp:5070';
+  /// Port of the push relay (Flexisip) next to the PBX.
+  static const defaultProxyPort = 5070;
+
+  /// "<SIP server host>:5070": the push relay address used unless the user changes it.
+  static String defaultProxyFor(String domain) {
+    final host = domain.trim().split(':').first;
+    return host.isEmpty ? '' : '$host:$defaultProxyPort';
+  }
 
   String username;
   String password;
@@ -113,7 +120,7 @@ class AccountSettings {
         displayName: m['displayName'] as String? ?? '',
         transport: m['transport'] as String? ?? 'udp',
         usePushProxy: m['usePushProxy'] as bool? ?? true,
-        proxyAddress: m['proxyAddress'] as String? ?? defaultProxy,
+        proxyAddress: m['proxyAddress'] as String? ?? '',
       );
 
   Map<String, dynamic> toMap() => {

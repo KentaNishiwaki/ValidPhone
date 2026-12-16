@@ -25,7 +25,14 @@ struct AccountSettings {
   var usePushProxy: Bool        // register through our Flexisip proxy for push
   var proxyAddress: String      // e.g. "pbx.validcode.jp:5070"
 
-  static let defaultProxy = "pbx.validcode.jp:5070"
+  /// Flexisip listens on 5070 next to the PBX (see the verified server setup).
+  static let defaultProxyPort = 5070
+
+  /// "<SIP server host>:5070", used when the push relay field is left empty.
+  static func defaultProxy(forDomain domain: String) -> String {
+    let host = domain.components(separatedBy: ":").first ?? domain
+    return host.isEmpty ? "" : "\(host):\(defaultProxyPort)"
+  }
 
   init(dict: [String: Any]) {
     username = (dict["username"] as? String ?? "").trimmingCharacters(in: .whitespaces)
@@ -36,7 +43,7 @@ struct AccountSettings {
     transport = (dict["transport"] as? String ?? "udp").lowercased()
     usePushProxy = dict["usePushProxy"] as? Bool ?? true
     let proxy = (dict["proxyAddress"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-    proxyAddress = proxy.isEmpty ? AccountSettings.defaultProxy : proxy
+    proxyAddress = proxy.isEmpty ? AccountSettings.defaultProxy(forDomain: domain) : proxy
   }
 }
 

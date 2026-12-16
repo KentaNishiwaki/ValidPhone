@@ -24,6 +24,9 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _saving = false;
   bool _hidePassword = true;
 
+  /// The relay field follows the SIP server ("<host>:5070") until the user edits it.
+  bool _proxyEdited = false;
+
   @override
   void initState() {
     super.initState();
@@ -44,7 +47,17 @@ class _AccountScreenState extends State<AccountScreen> {
     _domain = TextEditingController(text: _s.domain);
     _authId = TextEditingController(text: _s.authUserId);
     _name = TextEditingController(text: _s.displayName);
-    _proxy = TextEditingController(text: _s.proxyAddress);
+    _proxy = TextEditingController(
+      text: _s.proxyAddress.isEmpty ? AccountSettings.defaultProxyFor(_s.domain) : _s.proxyAddress,
+    );
+    _proxyEdited = _proxy.text.isNotEmpty && _proxy.text != AccountSettings.defaultProxyFor(_s.domain);
+    _domain.addListener(_syncProxy);
+  }
+
+  void _syncProxy() {
+    if (_proxyEdited) return;
+    final v = AccountSettings.defaultProxyFor(_domain.text);
+    if (_proxy.text != v) _proxy.text = v;
   }
 
   @override
@@ -64,7 +77,7 @@ class _AccountScreenState extends State<AccountScreen> {
       ..domain = _domain.text.trim()
       ..authUserId = _authId.text.trim()
       ..displayName = _name.text.trim()
-      ..proxyAddress = _proxy.text.trim().isEmpty ? AccountSettings.defaultProxy : _proxy.text.trim();
+      ..proxyAddress = _proxy.text.trim().isEmpty ? AccountSettings.defaultProxyFor(_domain.text) : _proxy.text.trim();
     try {
       await widget.phone.saveAccount(_s);
       if (mounted && !widget.isFirstSetup) Navigator.of(context).pop();
@@ -143,10 +156,22 @@ class _AccountScreenState extends State<AccountScreen> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('アプリを閉じていても着信する'),
-                subtitle: const Text('Valid Codeのプッシュ中継サーバー経由で接続します(無償・保証なし)'),
+                subtitle: const Text('プッシュ中継サーバー(Flexisip)経由で接続します'),
                 value: _s.usePushProxy,
                 onChanged: (v) => setState(() => _s.usePushProxy = v),
               ),
+              if (_s.usePushProxy)
+                TextFormField(
+                  controller: _proxy,
+                  decoration: const InputDecoration(
+                    labelText: 'プッシュ中継サーバー',
+                    hintText: '例: pbx.validcode.jp:5070',
+                    helperText: '通常は「SIPサーバー:5070」。別のサーバーの場合は変更してください',
+                  ),
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  onChanged: (v) => _proxyEdited = v.trim().isNotEmpty,
+                ),
               if (!_s.usePushProxy)
                 DropdownButtonFormField<String>(
                   initialValue: _s.transport,
@@ -172,12 +197,6 @@ class _AccountScreenState extends State<AccountScreen> {
                   controller: _name,
                   decoration: const InputDecoration(labelText: '表示名'),
                 ),
-                if (_s.usePushProxy)
-                  TextFormField(
-                    controller: _proxy,
-                    decoration: const InputDecoration(labelText: 'プッシュ中継サーバー'),
-                    autocorrect: false,
-                  ),
               ],
               const SizedBox(height: 24),
               FilledButton(
