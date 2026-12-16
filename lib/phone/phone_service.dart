@@ -91,7 +91,7 @@ class AccountSettings {
     this.authUserId = '',
     this.displayName = '',
     this.transport = 'udp',
-    this.usePushProxy = true,
+    this.usePushProxy = false,
     this.proxyAddress = '',
   });
 

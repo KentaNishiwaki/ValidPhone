@@ -22,6 +22,10 @@ void main() {
     expect(find.text('保存して接続'), findsOneWidget);
 
     // The push relay follows the SIP server as "<host>:5070" until edited.
+    // Push relay is off by default for new accounts (it needs a Flexisip server).
+    expect(find.widgetWithText(TextFormField, 'プッシュ中継サーバー'), findsNothing);
+    await tester.tap(find.text('アプリを閉じていても着信する'));
+    await tester.pump();
     final domainField = find.widgetWithText(TextFormField, 'SIPサーバー(ドメイン)');
     await tester.enterText(domainField, 'pbx.example.jp');
     await tester.pump();
