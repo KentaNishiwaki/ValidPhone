@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../phone/phone_service.dart';
+import 'contact_card.dart';
 
 /// SIP account setup. Works with any PBX; optionally registers through
 /// Valid Code's push proxy so that calls ring while the app is closed.
@@ -187,6 +188,8 @@ class _AccountScreenState extends State<AccountScreen> {
                 const SizedBox(height: 8),
                 TextButton(onPressed: _remove, child: const Text('アカウントを削除')),
               ],
+              const SizedBox(height: 24),
+              const ContactCard(),
             ],
           ),
         ),
