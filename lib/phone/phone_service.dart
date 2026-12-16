@@ -1,0 +1,193 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Registration state of the SIP account.
+enum RegState { none, progress, ok, failed, cleared }
+
+/// What the UI needs to know about the current call.
+class CallInfo {
+  const CallInfo({
+    required this.state,
+    this.remote = '',
+    this.remoteName = '',
+    this.direction = '',
+    this.muted = false,
+    this.speaker = false,
+    this.message = '',
+  });
+
+  /// idle | incoming | outgoing | active | held | heldByRemote | ended
+  final String state;
+  final String remote;
+  final String remoteName;
+  final String direction;
+  final bool muted;
+  final bool speaker;
+  final String message;
+
+  bool get isActive => state != 'idle' && state != 'ended';
+  String get displayName => remoteName.isNotEmpty ? remoteName : remote;
+
+  static const idle = CallInfo(state: 'idle');
+
+  factory CallInfo.fromMap(Map<dynamic, dynamic> m) => CallInfo(
+        state: m['state'] as String? ?? 'idle',
+        remote: m['remote'] as String? ?? '',
+        remoteName: m['remoteName'] as String? ?? '',
+        direction: m['direction'] as String? ?? '',
+        muted: m['muted'] as bool? ?? false,
+        speaker: m['speaker'] as bool? ?? false,
+        message: m['message'] as String? ?? '',
+      );
+}
+
+/// Account settings entered in the account screen.
+class AccountSettings {
+  AccountSettings({
+    this.username = '',
+    this.password = '',
+    this.domain = '',
+    this.authUserId = '',
+    this.displayName = '',
+    this.transport = 'udp',
+    this.usePushProxy = true,
+    this.proxyAddress = defaultProxy,
+  });
+
+  static const defaultProxy = 'pbx.validcode.jp:5070';
+
+  String username;
+  String password;
+  String domain;
+  String authUserId;
+  String displayName;
+  String transport;
+  bool usePushProxy;
+  String proxyAddress;
+
+  factory AccountSettings.fromMap(Map<dynamic, dynamic> m) => AccountSettings(
+        username: m['username'] as String? ?? '',
+        domain: m['domain'] as String? ?? '',
+        authUserId: m['authUserId'] as String? ?? '',
+        displayName: m['displayName'] as String? ?? '',
+        transport: m['transport'] as String? ?? 'udp',
+        usePushProxy: m['usePushProxy'] as bool? ?? true,
+        proxyAddress: m['proxyAddress'] as String? ?? defaultProxy,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'username': username,
+        'password': password,
+        'domain': domain,
+        'authUserId': authUserId,
+        'displayName': displayName,
+        'transport': transport,
+        'usePushProxy': usePushProxy,
+        'proxyAddress': proxyAddress,
+      };
+}
+
+/// Talks to the native phone engine (Linphone on iOS) over platform channels.
+class PhoneService extends ChangeNotifier {
+  PhoneService({MethodChannel? methods, EventChannel? events})
+      : _methods = methods ?? const MethodChannel('jp.validcode.validphone/phone'),
+        _events = events ?? const EventChannel('jp.validcode.validphone/phone_events');
+
+  final MethodChannel _methods;
+  final EventChannel _events;
+  StreamSubscription<dynamic>? _sub;
+
+  bool loaded = false;
+  AccountSettings? account;
+  RegState regState = RegState.none;
+  String regMessage = '';
+  CallInfo call = CallInfo.idle;
+
+  /// Set when the server rejected our credentials; the UI asks for the password.
+  bool authFailed = false;
+
+  Future<void> init() async {
+    _sub = _events.receiveBroadcastStream().listen(_onEvent);
+    final acc = await _methods.invokeMapMethod<String, dynamic>('getAccount');
+    if (acc != null) {
+      account = AccountSettings.fromMap(acc);
+      regState = _parseReg(acc['registration'] as String?);
+    }
+    final c = await _methods.invokeMapMethod<String, dynamic>('getCall');
+    if (c != null) call = CallInfo.fromMap(c);
+    loaded = true;
+    notifyListeners();
+  }
+
+  void _onEvent(dynamic e) {
+    if (e is! Map) return;
+    switch (e['type']) {
+      case 'registration':
+        regState = _parseReg(e['state'] as String?);
+        regMessage = e['message'] as String? ?? '';
+        if (e['authFailed'] == true) authFailed = true;
+        if (regState == RegState.ok) authFailed = false;
+      case 'call':
+        call = CallInfo.fromMap(e);
+        if (call.state == 'ended') {
+          // Show "ended" briefly, then go back to idle.
+          Future.delayed(const Duration(seconds: 1), () {
+            if (call.state == 'ended') {
+              call = CallInfo.idle;
+              notifyListeners();
+            }
+          });
+        }
+    }
+    notifyListeners();
+  }
+
+  RegState _parseReg(String? s) => switch (s) {
+        'ok' => RegState.ok,
+        'progress' => RegState.progress,
+        'failed' => RegState.failed,
+        'cleared' => RegState.cleared,
+        _ => RegState.none,
+      };
+
+  Future<void> saveAccount(AccountSettings s) async {
+    await _methods.invokeMethod('saveAccount', s.toMap());
+    account = s..password = '';
+    authFailed = false;
+    regState = RegState.progress;
+    notifyListeners();
+  }
+
+  Future<void> updatePassword(String password) async {
+    authFailed = false;
+    regState = RegState.progress;
+    notifyListeners();
+    await _methods.invokeMethod('updatePassword', {'password': password});
+  }
+
+  Future<void> removeAccount() async {
+    await _methods.invokeMethod('removeAccount');
+    account = null;
+    regState = RegState.none;
+    notifyListeners();
+  }
+
+  Future<void> dial(String number) => _methods.invokeMethod('call', {'number': number});
+  Future<void> hangUp() => _methods.invokeMethod('hangUp');
+  Future<void> answer() => _methods.invokeMethod('answer');
+  Future<void> setMuted(bool v) => _methods.invokeMethod('setMuted', {'muted': v});
+  Future<void> setHeld(bool v) => _methods.invokeMethod('setHeld', {'held': v});
+  Future<void> setSpeaker(bool v) => _methods.invokeMethod('setSpeaker', {'on': v});
+  Future<void> sendDtmf(String d) => _methods.invokeMethod('sendDtmf', {'digit': d});
+
+  Future<Map<String, dynamic>?> version() =>
+      _methods.invokeMapMethod<String, dynamic>('getVersion');
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+}

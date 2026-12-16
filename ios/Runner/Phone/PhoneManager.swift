@@ -1,0 +1,345 @@
+//
+//  PhoneManager.swift
+//  ValidPhone
+//
+//  Owns the Linphone Core: account registration, calls and push.
+//  It is created at app launch (before Flutter) so that a VoIP push that
+//  wakes a killed app can be reported to CallKit immediately.
+//
+
+import Foundation
+import AVFoundation
+import linphonesw
+
+/// Account settings entered by the user. Persisted by Linphone itself
+/// (its config file in the app container) so that a push-woken app can
+/// register without Flutter.
+struct AccountSettings {
+  var username: String
+  var password: String
+  var domain: String            // PBX host, optionally with :port
+  var authUserId: String        // optional, empty = same as username
+  var displayName: String       // optional
+  var transport: String         // "udp" | "tcp" | "tls" (used when not via proxy)
+  var usePushProxy: Bool        // register through our Flexisip proxy for push
+  var proxyAddress: String      // e.g. "pbx.validcode.jp:5070"
+
+  static let defaultProxy = "pbx.validcode.jp:5070"
+
+  init(dict: [String: Any]) {
+    username = (dict["username"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+    password = dict["password"] as? String ?? ""
+    domain = (dict["domain"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+    authUserId = (dict["authUserId"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+    displayName = dict["displayName"] as? String ?? ""
+    transport = (dict["transport"] as? String ?? "udp").lowercased()
+    usePushProxy = dict["usePushProxy"] as? Bool ?? true
+    let proxy = (dict["proxyAddress"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+    proxyAddress = proxy.isEmpty ? AccountSettings.defaultProxy : proxy
+  }
+}
+
+final class PhoneManager {
+  static let shared = PhoneManager()
+
+  /// Apple Developer Team ID of VALID CODE CO., LTD (pn-param = TEAMID.bundleid.voip)
+  static let teamId = "K3R6HUBW68"
+
+  private(set) var core: Core!
+  private var coreDelegate: CoreDelegate!
+  let callKit = CallKitManager()
+
+  /// The call currently shown to CallKit (MVP: one call at a time).
+  var currentCall: Call?
+  var speakerOn = false
+
+  /// Sends events to Flutter (set by PhoneBridge). Safe to be nil.
+  var eventSink: (([String: Any]) -> Void)?
+
+  private init() {}
+
+  static var sdkVersion: String { Core.getVersion }
+
+  // MARK: - Start
+
+  func start() {
+    guard core == nil else { return }
+    #if DEBUG
+    LoggingService.Instance.logLevel = .Message
+    #else
+    LoggingService.Instance.logLevel = .Warning
+    #endif
+
+    let factory = Factory.Instance
+    // A config file is required so that the account survives app restarts
+    // (push wake from killed state).
+    let configDir = factory.getConfigDir(context: nil)
+    do {
+      core = try factory.createCore(configPath: "\(configDir)/validphonerc", factoryConfigPath: "", systemContext: nil)
+    } catch {
+      NSLog("[ValidPhone] createCore failed: \(error)")
+      return
+    }
+    core.callkitEnabled = true
+    core.pushNotificationEnabled = true
+    // Offer SRTP but still accept plain RTP (works with PBXes either way).
+    try? core.setMediaencryption(newValue: .SRTP)
+    core.mediaEncryptionMandatory = false
+    core.setUserAgent(name: "ValidPhone", version: appVersion)
+
+    callKit.manager = self
+    coreDelegate = CoreDelegateStub(
+      onCallStateChanged: { [weak self] core, call, state, message in
+        self?.onCallStateChanged(call: call, state: state, message: message)
+      },
+      onAccountRegistrationStateChanged: { [weak self] core, account, state, message in
+        self?.onRegistrationChanged(account: account, state: state, message: message)
+      })
+    core.addDelegate(delegate: coreDelegate)
+
+    do { try core.start() } catch { NSLog("[ValidPhone] core.start failed: \(error)") }
+  }
+
+  private var appVersion: String {
+    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+  }
+
+  // MARK: - Account
+
+  func saveAccount(_ s: AccountSettings) throws {
+    guard !s.username.isEmpty, !s.domain.isEmpty else {
+      throw NSError(domain: "ValidPhone", code: 1, userInfo: [NSLocalizedDescriptionKey: "ユーザー名とドメインは必須です"])
+    }
+    removeAccount()
+
+    let factory = Factory.Instance
+    let host = s.domain.components(separatedBy: ":").first ?? s.domain
+    let authInfo = try factory.createAuthInfo(
+      username: s.username, userid: s.authUserId, passwd: s.password,
+      ha1: "", realm: "", domain: host)
+
+    let params = try core.createAccountParams()
+    let identity = try factory.createAddress(addr: "sip:\(s.username)@\(s.domain)")
+    if !s.displayName.isEmpty { try? identity.setDisplayname(newValue: s.displayName) }
+    try params.setIdentityaddress(newValue: identity)
+
+    if s.usePushProxy {
+      // Same layout as the verified test app: our Flexisip proxy is the
+      // server/outbound proxy (TCP), which forwards to the customer's PBX.
+      let proxy = try factory.createAddress(addr: "sip:\(s.proxyAddress)")
+      try proxy.setTransport(newValue: .Tcp)
+      try params.setServeraddress(newValue: proxy)
+      params.outboundProxyEnabled = true
+      params.pushNotificationAllowed = true
+      params.remotePushNotificationAllowed = false
+      params.pushNotificationConfig?.provider = PhoneManager.apnsProvider
+      params.pushNotificationConfig?.teamId = PhoneManager.teamId
+    } else {
+      // Direct registration to the PBX. No push: incoming calls only while
+      // the app is running.
+      let server = try factory.createAddress(addr: "sip:\(s.domain)")
+      try server.setTransport(newValue: PhoneManager.transport(s.transport))
+      try params.setServeraddress(newValue: server)
+      params.outboundProxyEnabled = false
+      params.pushNotificationAllowed = false
+    }
+    params.registerEnabled = true
+
+    let account = try core.createAccount(params: params)
+    core.addAuthInfo(info: authInfo)
+    try core.addAccount(account: account)
+    core.defaultAccount = account
+    saveUiSettings(s)
+  }
+
+  /// Re-enter the password after an authentication failure.
+  func updatePassword(_ password: String) {
+    guard let account = core.defaultAccount,
+          let identity = account.params?.identityAddress else { return }
+    let username = identity.username ?? ""
+    let domain = identity.domain ?? ""
+    let existing = core.findAuthInfo(realm: "", username: username, sipDomain: domain)
+    let userid = existing?.userid ?? ""
+    if let existing = existing { core.removeAuthInfo(info: existing) }
+    if let info = try? Factory.Instance.createAuthInfo(
+      username: username, userid: userid, passwd: password, ha1: "", realm: "", domain: domain) {
+      core.addAuthInfo(info: info)
+    }
+    account.refreshRegister()
+  }
+
+  func removeAccount() {
+    for account in core.accountList { core.removeAccount(account: account) }
+    core.clearAccounts()
+    core.clearAllAuthInfo()
+    UserDefaults.standard.removeObject(forKey: "accountUi")
+  }
+
+  /// Settings shown in the account screen (password excluded).
+  func accountInfo() -> [String: Any]? {
+    guard core.defaultAccount != nil,
+          var ui = UserDefaults.standard.dictionary(forKey: "accountUi") else { return nil }
+    ui["registration"] = registrationString(core.defaultAccount?.state ?? .None)
+    return ui
+  }
+
+  private func saveUiSettings(_ s: AccountSettings) {
+    UserDefaults.standard.set([
+      "username": s.username, "domain": s.domain, "authUserId": s.authUserId,
+      "displayName": s.displayName, "transport": s.transport,
+      "usePushProxy": s.usePushProxy, "proxyAddress": s.proxyAddress,
+    ], forKey: "accountUi")
+  }
+
+  static func transport(_ s: String) -> TransportType {
+    switch s { case "tcp": return .Tcp; case "tls": return .Tls; default: return .Udp }
+  }
+
+  /// "apns.dev" for builds signed with a development profile (Xcode / flutter run),
+  /// "apns" for App Store / TestFlight builds.
+  static var apnsProvider: String {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+          let data = try? Data(contentsOf: url),
+          let text = String(data: data, encoding: .isoLatin1) else { return "apns" }
+    let compact = text.replacingOccurrences(of: "\\s", with: "", options: .regularExpression)
+    return compact.contains("<key>aps-environment</key><string>development</string>") ? "apns.dev" : "apns"
+  }
+
+  private func onRegistrationChanged(account: Account, state: RegistrationState, message: String) {
+    NSLog("[ValidPhone] registration \(state): \(message)")
+    var event: [String: Any] = ["type": "registration", "state": registrationString(state), "message": message]
+    if state == .Failed, let error = account.errorInfo,
+       error.protocolCode == 401 || error.protocolCode == 403 || error.reason == .Unauthorized || error.reason == .Forbidden {
+      event["authFailed"] = true
+    }
+    emit(event)
+  }
+
+  private func registrationString(_ s: RegistrationState) -> String {
+    switch s {
+    case .Ok: return "ok"
+    case .Progress: return "progress"
+    case .Failed: return "failed"
+    case .Cleared: return "cleared"
+    case .Refreshing: return "progress"
+    default: return "none"
+    }
+  }
+
+  // MARK: - Calls
+
+  func call(_ number: String) throws {
+    guard currentCall == nil else { throw err("通話中です") }
+    guard let account = core.defaultAccount,
+          let domain = account.params?.identityAddress?.domain else { throw err("アカウントが未設定です") }
+    let target = number.contains("@") ? number : "\(number)@\(domain)"
+    guard let address = core.interpretUrl(url: "sip:\(target)", applyInternationalPrefix: false) else {
+      throw err("宛先が正しくありません")
+    }
+    callKit.startOutgoing(address: address, handle: number)
+  }
+
+  func hangUp() { callKit.requestEnd() }
+  func answer() { callKit.requestAnswer() }
+  func setMuted(_ muted: Bool) { callKit.requestMute(muted) }
+  func setHeld(_ held: Bool) { callKit.requestHold(held) }
+
+  func setSpeaker(_ on: Bool) {
+    speakerOn = on
+    let wanted: AudioDevice.Kind = on ? .Speaker : .Microphone
+    if let device = core.audioDevices.first(where: { $0.type == wanted && $0.hasCapability(capability: .CapabilityPlay) })
+      ?? core.audioDevices.first(where: { $0.type == (on ? .Speaker : .Earpiece) }) {
+      currentCall?.outputAudioDevice = device
+    }
+    emitCall()
+  }
+
+  func sendDtmf(_ digit: String) {
+    guard let c = digit.utf8.first else { return }
+    try? currentCall?.sendDtmf(dtmf: CChar(c))
+  }
+
+  private func onCallStateChanged(call: Call, state: Call.State, message: String) {
+    NSLog("[ValidPhone] call \(state): \(message)")
+    switch state {
+    case .PushIncomingReceived:
+      // App woken by push: the INVITE has not arrived yet.
+      if currentCall == nil {
+        currentCall = call
+        callKit.reportIncoming(handle: "ValidPhone", displayName: nil)
+      }
+    case .IncomingReceived:
+      if currentCall == nil || currentCall === call || callKit.waitingForInvite {
+        currentCall = call
+        let handle = call.remoteAddress?.username ?? call.remoteAddress?.asStringUriOnly() ?? ""
+        let name = call.remoteAddress?.displayName
+        if callKit.currentUUID == nil {
+          callKit.reportIncoming(handle: handle, displayName: name)
+        } else {
+          callKit.updateIncoming(handle: handle, displayName: name)
+        }
+      } else {
+        // MVP: a second call while busy is declined.
+        try? call.decline(reason: .Busy)
+        return
+      }
+    case .OutgoingRinging:
+      callKit.reportOutgoingStarted()
+    case .Connected:
+      callKit.reportConnected(outgoing: call.dir == .Outgoing)
+    case .End, .Error, .Released:
+      if call === currentCall || currentCall == nil {
+        callKit.reportEnded(remote: state != .Error)
+        currentCall = nil
+        speakerOn = false
+      }
+    default:
+      break
+    }
+    if call === currentCall || state == .Released || state == .End {
+      emitCall(call: call, state: state, message: message)
+    }
+  }
+
+  func callInfo() -> [String: Any] {
+    guard let call = currentCall else { return ["type": "call", "state": "idle"] }
+    return callEvent(call: call, state: call.state, message: "")
+  }
+
+  private func emitCall(call: Call? = nil, state: Call.State? = nil, message: String = "") {
+    guard let c = call ?? currentCall else { emit(["type": "call", "state": "idle"]); return }
+    emit(callEvent(call: c, state: state ?? c.state, message: message))
+  }
+
+  private func callEvent(call: Call, state: Call.State, message: String) -> [String: Any] {
+    let s: String
+    switch state {
+    case .IncomingReceived, .PushIncomingReceived, .IncomingEarlyMedia: s = "incoming"
+    case .OutgoingInit, .OutgoingProgress, .OutgoingRinging, .OutgoingEarlyMedia: s = "outgoing"
+    case .Connected, .StreamsRunning, .Updating, .UpdatedByRemote, .Resuming: s = "active"
+    case .Paused, .Pausing: s = "held"
+    case .PausedByRemote: s = "heldByRemote"
+    case .End, .Released, .Error: s = "ended"
+    default: s = "active"
+    }
+    return [
+      "type": "call",
+      "state": s,
+      "remote": call.remoteAddress?.username ?? "",
+      "remoteName": call.remoteAddress?.displayName ?? "",
+      "direction": call.dir == .Outgoing ? "outgoing" : "incoming",
+      "muted": !core.micEnabled,
+      "speaker": speakerOn,
+      "duration": call.duration,
+      "message": message,
+    ]
+  }
+
+  func emit(_ event: [String: Any]) {
+    DispatchQueue.main.async { self.eventSink?(event) }
+  }
+
+  private func err(_ m: String) -> NSError {
+    NSError(domain: "ValidPhone", code: 2, userInfo: [NSLocalizedDescriptionKey: m])
+  }
+}
