@@ -65,9 +65,18 @@ Xcode で開く場合は `ios/Runner.xcworkspace`。初回は Linphone SDK(約�
 
 ## ライセンス
 
-ValidPhone は **GNU Affero General Public License v3.0(AGPL-3.0)** で公開しています(`LICENSE`)。
+ValidPhone は **GNU Affero General Public License v3.0 以降(AGPL-3.0-or-later)** で公開しています。
 Copyright (C) 2026 Valid Code Co., Ltd.
 
-- Linphone SDK(liblinphone ほか、Belledonne Communications)は AGPL-3.0 で利用。ソース: https://gitlab.linphone.org/BC/public/linphone-sdk
-- 同梱ライブラリの一覧とライセンスは `lib/licenses.dart`。アプリのアカウント画面「Open Source Licenses」と「All licenses」(Flutter のライセンス画面)に表示
-- Flutter / Dart パッケージのライセンスは Flutter が自動で表示
+- 全文: [LICENSE](LICENSE)
+- 著作権表示・ソースの入手先・同梱ライブラリ一覧: [NOTICE.md](NOTICE.md)
+- 各ソースファイルの先頭に著作権とライセンスの表示(SPDX: `AGPL-3.0-or-later`)
+- アプリ内: アカウント画面の「Open Source Licenses」と「All licenses」
+- Linphone SDK(Belledonne Communications)は AGPL-3.0 で改変せずに利用
+
+### 公開時に守ること
+
+- App Store / Google Play に出すバージョンと同じソースをこのリポジトリで公開し、タグ(例 `v1.0.0`)を付ける
+- Linphone SDK を改造したら、その改造も公開する
+- 利用者の AGPL 上の権利(コピー・改造・再配布)を制限する規約を付けない
+- 同梱ライブラリを追加・変更したら `NOTICE.md` と `lib/licenses.dart` を更新する
