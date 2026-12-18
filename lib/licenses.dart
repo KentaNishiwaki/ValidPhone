@@ -20,14 +20,14 @@ import 'package:flutter/services.dart';
 
 /// Open source notices for ValidPhone and the native libraries it ships.
 /// Flutter / Dart packages register their own licenses automatically;
-/// these entries add the app itself and the Linphone SDK (native, iOS).
+/// these entries add the app itself and the Linphone SDK (native, iOS and Android).
 class OpenSource {
   static const appLegalese = 'Copyright (C) 2026 Valid Code Co., Ltd.\n'
       'Licensed under the GNU Affero General Public License v3.0.';
   static const appSource = 'https://github.com/KentaNishiwaki/ValidPhone';
   static const linphoneSource = 'https://gitlab.linphone.org/BC/public/linphone-sdk';
 
-  /// Native components bundled through the Linphone SDK 5.5 (iOS).
+  /// Native components bundled through the Linphone SDK 5.5 (iOS and Android).
   /// (name, copyright holder, license)
   static const components = <(String, String, String)>[
     ('liblinphone, mediastreamer2, oRTP, belle-sip, bctoolbox, belr, belcard, bzrtp, lime',
@@ -51,6 +51,12 @@ class OpenSource {
     ('zlib', 'Jean-loup Gailly, Mark Adler', 'Zlib'),
   ];
 
+  /// Libraries used only by the Android version. (name, copyright holder, license)
+  static const androidComponents = <(String, String, String)>[
+    ('AndroidX Core', 'The Android Open Source Project', 'Apache-2.0'),
+    ('Firebase Cloud Messaging SDK', 'Google LLC', 'Apache-2.0'),
+  ];
+
   static bool _registered = false;
 
   /// Adds the entries above to Flutter's license page (showLicensePage).
@@ -72,6 +78,12 @@ class OpenSource {
         'Bundled third-party components:\n'
         '${components.map((c) => '- ${c.$1}: ${c.$3} (${c.$2})').join('\n')}',
       );
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        yield LicenseEntryWithLineBreaks(
+          ['Android libraries'],
+          androidComponents.map((c) => '${c.$1}\nCopyright (C) ${c.$2}\nLicense: ${c.$3}').join('\n\n'),
+        );
+      }
     });
   }
 }
