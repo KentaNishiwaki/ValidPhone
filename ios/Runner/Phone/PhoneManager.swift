@@ -1,3 +1,20 @@
+// ValidPhone - SIP softphone for your own PBX
+// Copyright (C) 2026 Valid Code Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 //
 //  PhoneManager.swift
 //  ValidPhone
@@ -9,6 +26,7 @@
 
 import Foundation
 import AVFoundation
+import UIKit
 import linphonesw
 
 /// Account settings entered by the user. Persisted by Linphone itself
@@ -24,7 +42,14 @@ struct AccountSettings {
   var usePushProxy: Bool        // register through our Flexisip proxy for push
   var proxyAddress: String      // e.g. "pbx.validcode.jp:5070"
 
-  static let defaultProxy = "pbx.validcode.jp:5070"
+  /// Flexisip listens on 5070 next to the PBX (see the verified server setup).
+  static let defaultProxyPort = 5070
+
+  /// "<SIP server host>:5070", used when the push relay field is left empty.
+  static func defaultProxy(forDomain domain: String) -> String {
+    let host = domain.components(separatedBy: ":").first ?? domain
+    return host.isEmpty ? "" : "\(host):\(defaultProxyPort)"
+  }
 
   init(dict: [String: Any]) {
     username = (dict["username"] as? String ?? "").trimmingCharacters(in: .whitespaces)
@@ -35,7 +60,7 @@ struct AccountSettings {
     transport = (dict["transport"] as? String ?? "udp").lowercased()
     usePushProxy = dict["usePushProxy"] as? Bool ?? true
     let proxy = (dict["proxyAddress"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-    proxyAddress = proxy.isEmpty ? AccountSettings.defaultProxy : proxy
+    proxyAddress = proxy.isEmpty ? AccountSettings.defaultProxy(forDomain: domain) : proxy
   }
 }
 
@@ -92,12 +117,32 @@ final class PhoneManager {
       onCallStateChanged: { [weak self] core, call, state, message in
         self?.onCallStateChanged(call: call, state: state, message: message)
       },
+      onCallLogUpdated: { [weak self] _, _ in
+        self?.emitCallLogsChanged()
+      },
       onAccountRegistrationStateChanged: { [weak self] core, account, state, message in
         self?.onRegistrationChanged(account: account, state: state, message: message)
       })
     core.addDelegate(delegate: coreDelegate)
 
     do { try core.start() } catch { NSLog("[ValidPhone] core.start failed: \(error)") }
+
+    // iOS suspends the app (and its SIP socket) shortly after it leaves the
+    // screen. Incoming calls then arrive by VoIP push (push relay mode).
+    // When the user comes back, re-register at once instead of waiting for
+    // the next refresh, so the status and outgoing calls work immediately.
+    NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.onEnterForeground()
+    }
+  }
+
+  private func onEnterForeground() {
+    guard let core = core, core.defaultAccount != nil else { return }
+    NSLog("[ValidPhone] foreground: refreshing registration")
+    core.refreshRegisters()
+    emitRegistration()
   }
 
   private var appVersion: String {
@@ -180,6 +225,7 @@ final class PhoneManager {
     guard core.defaultAccount != nil,
           var ui = UserDefaults.standard.dictionary(forKey: "accountUi") else { return nil }
     ui["registration"] = registrationString(core.defaultAccount?.state ?? .None)
+    ui["push"] = pushStatus()
     return ui
   }
 
@@ -206,13 +252,37 @@ final class PhoneManager {
   }
 
   private func onRegistrationChanged(account: Account, state: RegistrationState, message: String) {
-    NSLog("[ValidPhone] registration \(state): \(message)")
-    var event: [String: Any] = ["type": "registration", "state": registrationString(state), "message": message]
+    NSLog("[ValidPhone] registration \(state): \(message) contact=\(account.contactAddress?.asStringUriOnly() ?? "-") push=\(pushStatus())")
+    var event: [String: Any] = [
+      "type": "registration", "state": registrationString(state), "message": message, "push": pushStatus(),
+    ]
     if state == .Failed, let error = account.errorInfo,
        error.protocolCode == 401 || error.protocolCode == 403 || error.reason == .Unauthorized || error.reason == .Forbidden {
       event["authFailed"] = true
     }
     emit(event)
+  }
+
+  private func emitRegistration() {
+    guard let account = core.defaultAccount else { return }
+    emit(["type": "registration", "state": registrationString(account.state), "message": "", "push": pushStatus()])
+  }
+
+  /// Whether a closed / locked app can ring, shown on the home screen.
+  /// - "off": push relay disabled (rings only while the app is open)
+  /// - "noToken": iOS has not given a VoIP push token yet
+  /// - "pending": token present, waiting for the REGISTER that carries it
+  /// - "ready": registered through the relay with pn-prid / pn-provider / pn-param
+  func pushStatus() -> String {
+    guard let account = core.defaultAccount, let params = account.params else { return "none" }
+    if !params.pushNotificationAllowed { return "off" }
+    if account.state == .Ok, let contact = account.contactAddress,
+       contact.hasUriParam(uriParamName: "pn-prid"),
+       !contact.getUriParam(uriParamName: "pn-prid").isEmpty {
+      return "ready"
+    }
+    if (params.pushNotificationConfig?.voipToken ?? "").isEmpty { return "noToken" }
+    return "pending"
   }
 
   private func registrationString(_ s: RegistrationState) -> String {
@@ -224,6 +294,73 @@ final class PhoneManager {
     case .Refreshing: return "progress"
     default: return "none"
     }
+  }
+
+  // MARK: - Call history
+
+  /// Call history for the history tab, newest first.
+  /// Linphone keeps it in its own database in the app container.
+  func callLogs(limit: Int = 300) -> [[String: Any]] {
+    let logs = core.callLogs.sorted { $0.startDate > $1.startDate }
+    // Outgoing calls usually carry no display name: reuse the name seen
+    // on another call with the same extension.
+    var names: [String: String] = [:]
+    for log in logs {
+      if let a = log.remoteAddress, let user = a.username, let name = a.displayName, !name.isEmpty,
+         names[user] == nil {
+        names[user] = name
+      }
+    }
+    return logs.prefix(limit).map { log in
+      let a = log.remoteAddress
+      let user = a?.username ?? ""
+      let name = (a?.displayName).flatMap { $0.isEmpty ? nil : $0 } ?? names[user] ?? ""
+      return [
+        "id": log.callId ?? "",
+        "direction": log.dir == .Outgoing ? "outgoing" : "incoming",
+        "status": PhoneManager.callLogStatus(log),
+        "remote": user,
+        "remoteName": name,
+        "remoteUri": a?.asStringUriOnly() ?? "",
+        "startMs": Int(log.startDate) * 1000,
+        "duration": log.duration,
+      ]
+    }
+  }
+
+  private static func callLogStatus(_ log: CallLog) -> String {
+    switch log.status {
+    case .Success: return "answered"
+    case .Missed: return "missed"
+    // An incoming call the caller gave up on before we answered is a missed call.
+    case .Aborted, .EarlyAborted: return log.dir == .Incoming ? "missed" : "canceled"
+    case .Declined: return "declined"
+    case .AcceptedElsewhere: return "answeredElsewhere"
+    case .DeclinedElsewhere: return "declined"
+    }
+  }
+
+  var missedCallsCount: Int { core.missedCallsCount }
+
+  func resetMissedCalls() {
+    core.resetMissedCallsCount()
+    emitCallLogsChanged()
+  }
+
+  func deleteCallLog(id: String) {
+    guard !id.isEmpty, let log = core.findCallLogFromCallId(callId: id) else { return }
+    core.removeCallLog(callLog: log)
+    emitCallLogsChanged()
+  }
+
+  func clearCallLogs() {
+    core.clearCallLogs()
+    core.resetMissedCallsCount()
+    emitCallLogsChanged()
+  }
+
+  private func emitCallLogsChanged() {
+    emit(["type": "callLogs", "missed": core.missedCallsCount])
   }
 
   // MARK: - Calls

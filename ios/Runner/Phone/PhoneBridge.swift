@@ -1,3 +1,20 @@
+// ValidPhone - SIP softphone for your own PBX
+// Copyright (C) 2026 Valid Code Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 //
 //  PhoneBridge.swift
 //  ValidPhone
@@ -58,8 +75,18 @@ final class PhoneBridge: NSObject, FlutterStreamHandler {
         phone.setSpeaker(args["on"] as? Bool ?? false); result(nil)
       case "sendDtmf":
         phone.sendDtmf(args["digit"] as? String ?? ""); result(nil)
+      case "getCallLogs":
+        result(["logs": phone.callLogs(), "missed": phone.missedCallsCount])
+      case "deleteCallLog":
+        phone.deleteCallLog(id: args["id"] as? String ?? ""); result(nil)
+      case "clearCallLogs":
+        phone.clearCallLogs(); result(nil)
+      case "resetMissedCalls":
+        phone.resetMissedCalls(); result(nil)
       case "getVersion":
-        result(["sdk": linphoneVersion, "apns": PhoneManager.apnsProvider])
+        let info = Bundle.main.infoDictionary
+        let app = "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+        result(["sdk": linphoneVersion, "apns": PhoneManager.apnsProvider, "app": app])
       default:
         result(FlutterMethodNotImplemented)
       }
