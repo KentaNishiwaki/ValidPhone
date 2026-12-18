@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>ビデオ通話で映像を送る場合にカメラを使用します。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>通話の音声を送るためにマイクを使用します。</string>
 	<key>UIBackgroundModes</key>
