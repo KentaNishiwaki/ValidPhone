@@ -1,11 +1,11 @@
 # ValidPhone
 
-Valid Code 株式会社の SIP ソフトフォンアプリ(iOS 先行、Android は後日)。
+Valid Code 株式会社の SIP ソフトフォンアプリ(iOS / Android)。
 
 - 任意の PBX(FreePBX / Asterisk / クラウドPBX など)の内線として登録
 - 「アプリを閉じていても着信する」をオンにすると、Valid Code のプッシュ中継サーバー
-  (Flexisip、既定は「SIPサーバー:5070」、例 `pbx.validcode.jp:5070`、変更可)経由で登録し、VoIP プッシュ + CallKit で着信
-- 画面は Flutter、通話処理は Swift(Linphone SDK 5.5.36 / CallKit / PushKit)
+  (Flexisip、既定は「SIPサーバー:5070」、例 `pbx.validcode.jp:5070`、変更可)経由で登録し、プッシュ(iOS: VoIP プッシュ + CallKit、Android: FCM + 全画面の着信通知)で着信
+- 画面は Flutter、通話処理は iOS が Swift(Linphone SDK 5.5.36 / CallKit / PushKit)、Android が Kotlin(Linphone SDK 5.5 系の最新 / FCM)
 
 ## 構成
 
@@ -19,6 +19,12 @@ ios/Runner/
   Phone/PhoneManager.swift   Linphone Core、アカウント、発着信
   Phone/CallKitManager.swift CallKit 連携
   Phone/PhoneBridge.swift    MethodChannel / EventChannel
+android/app/src/main/kotlin/jp/validcode/validphone/
+  ValidPhoneApplication.kt  起動時に PhoneManager を開始(プッシュで起こされたときも画面より先)
+  MainActivity.kt           Flutter 画面、権限の確認、ロック画面上の表示
+  phone/PhoneManager.kt     Linphone Core、アカウント、発着信(iOS 版と同じ動き)
+  phone/CallNotifications.kt 着信・通話中の通知(CallKit の代わり)と通話用フォアグラウンドサービス
+  phone/PhoneBridge.kt      MethodChannel / EventChannel(iOS と同じ API)
 ```
 
 チャネル名: `jp.validcode.validphone/phone`(メソッド)、`jp.validcode.validphone/phone_events`(イベント)
@@ -41,13 +47,36 @@ Xcode で開く場合は `ios/Runner.xcworkspace`。初回は Linphone SDK(約�
 - 最小 iOS: 15.0(iPad Air 2 / iOS 15.8 で確認するため)
 - APNs: 開発署名のビルドは `apns.dev`、App Store / TestFlight は `apns` を自動選択
 
+## ビルド(Android)
+
+必要: Android Studio(Android SDK・JDK 17 以降)、Flutter 3.50 以降。`flutter doctor` で Android の項目が OK になっていること。
+
+```sh
+flutter pub get
+flutter run            # Android 端末を USB 接続(開発者向けオプションで USB デバッグをオン)
+```
+
+- パッケージ名(applicationId): `jp.validcode.validphone`(変更しない)
+- 最小 Android: 9(API 28)
+- Linphone SDK は `https://download.linphone.org/maven_repository` から Gradle が取得(初回は時間がかかります)
+- FCM: Firebase コンソールで Android アプリ `jp.validcode.validphone` を登録し、`google-services.json` を
+  `android/app/google-services.json` に置く(コミットしない)。無い場合もビルド・通話はできるが、閉じた状態の着信は不可
+  (ホーム画面に「プッシュ未取得」と表示)
+- Google Play 用の署名: `android/key.properties`(`storeFile` / `storePassword` / `keyAlias` / `keyPassword`)と
+  アップロード鍵(.jks)を用意すると `flutter build appbundle` がその鍵で署名する。どちらもコミットしない
+- 着信は全画面通知で表示(ロック中も)。Android 14 以降は「全画面通知」の許可が必要で、Google Play 配布では
+  Play Console の申告(通話アプリ)で許可される
+
 ## 閉じたアプリへの着信(プッシュ)
 
 - アカウント設定で「アプリを閉じていても着信する」をオン → プッシュ中継サーバー(既定は SIPサーバーのホスト名 + `:5070`、Flexisip)へ TCP で登録し、
-  Contact に `pn-provider` / `pn-prid` / `pn-param` が付く(Linphone SDK が PushKit トークンから自動生成)。
+  Contact に `pn-provider` / `pn-prid` / `pn-param` が付く(Linphone SDK が PushKit / FCM のトークンから自動生成。Android は `pn-provider=fcm`)。
 - ホーム画面の2行目に状態を表示: 「準備OK」= プッシュ情報付きで登録済み。「プッシュ未取得」= iOS から VoIP トークンが来ていない。
 - iOS はアプリが画面から消えると数秒で SIP 接続を止める。これは正常で、着信は VoIP プッシュ → CallKit で受ける。
   アプリに戻ると即座に再登録する。
+- Android はアプリを閉じてもしばらく SIP 接続が残るが、いずれ OS が止める。着信は FCM プッシュ → 全画面の着信通知で受ける。
+- Flexisip で Android へプッシュするには、Firebase のサービスアカウント鍵(JSON)をサーバーに置き、
+  `flexisip.conf` の `[module::PushNotification]` に `firebase-service-accounts=<Firebase のプロジェクト番号(送信者ID。アプリが pn-param に入れる値)>:<鍵のパス>` を設定する(鍵はコミットしない)。
 - 現状の Flexisip(pbx.validcode.jp)は同じ VPS の FreePBX にしか転送しない。他社 PBX 対応は今後。
 - PBX(FreePBX/Asterisk)側: プッシュ利用の内線は **Qualify Frequency = 0**(OPTIONS による死活監視をしない)。
   Asterisk は到達不能(Unavailable)と判定した Contact には発信しないため、アプリを閉じると着信しなくなる。
@@ -61,7 +90,7 @@ Xcode で開く場合は `ios/Runner.xcworkspace`。初回は Linphone SDK(約�
 
 ## 秘密情報
 
-証明書(.p12 / .pem / .p8)、プロビジョニングプロファイル、パスワードはコミットしない(`.gitignore` 済み)。
+証明書(.p12 / .pem / .p8)、プロビジョニングプロファイル、パスワード、`google-services.json`、Android の署名鍵(.jks / key.properties)、Firebase のサービスアカウント鍵はコミットしない(`.gitignore` 済み)。
 
 ## ライセンス
 

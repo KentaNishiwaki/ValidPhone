@@ -152,7 +152,7 @@ class AccountSettings {
       };
 }
 
-/// Talks to the native phone engine (Linphone on iOS) over platform channels.
+/// Talks to the native phone engine (Linphone, Swift on iOS / Kotlin on Android) over platform channels.
 class PhoneService extends ChangeNotifier with WidgetsBindingObserver {
   PhoneService({MethodChannel? methods, EventChannel? events})
       : _methods = methods ?? const MethodChannel('jp.validcode.validphone/phone'),

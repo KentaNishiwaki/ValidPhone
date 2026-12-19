@@ -40,6 +40,7 @@ license.
 - Source: https://gitlab.linphone.org/BC/public/linphone-sdk
   (mirror: https://github.com/BelledonneCommunications/linphone-sdk)
 - Swift package: https://github.com/BelledonneCommunications/linphone-sdk-swift-ios
+- Android package: `org.linphone:linphone-sdk-android` from https://download.linphone.org/maven_repository
 - ValidPhone uses the Linphone SDK without modification. If it is modified,
   the modified source will be published in this repository.
 - "Linphone" is a registered trademark of Belledonne Communications.
@@ -68,6 +69,14 @@ license.
 
 This list is based on the Linphone SDK documentation of third-party
 components: https://wiki.linphone.org/xwiki/wiki/public/view/Linphone/Third%20party%20components%20/
+
+### Android libraries (Android version only)
+
+| Library | Copyright holder | License |
+|---|---|---|
+| AndroidX Core | The Android Open Source Project | Apache-2.0 |
+| Firebase Cloud Messaging SDK | Google LLC | Apache-2.0 |
+| Material Design icons (notification and app icon glyph) | Google LLC | Apache-2.0 |
 
 ### Flutter and Dart packages
 
