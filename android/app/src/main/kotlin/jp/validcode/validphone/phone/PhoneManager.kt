@@ -93,6 +93,15 @@ object PhoneManager {
     private const val PREFS = "validphone"
     private const val KEY_ACCOUNT_UI = "accountUi"
 
+    /**
+     * Registration lifetime (seconds) for push-relay accounts. Once the
+     * process is stopped the app cannot refresh its registration, so with
+     * Linphone's default 3600 the PBX drops the contact after an hour and
+     * push calls stop. Same value as iOS. The PBX must accept it (FreePBX:
+     * extension > Advanced > Maximum Expiration, default 7200).
+     */
+    const val PUSH_REGISTER_EXPIRES = 604800
+
     lateinit var context: Context
         private set
     var core: Core? = null
@@ -171,6 +180,19 @@ object PhoneManager {
         core = c
         CallNotifications.createChannels(context)
         c.start()
+        upgradePushAccountExpiry(c)
+    }
+
+    /** Accounts saved by an earlier build still use the 3600 s default: raise them. */
+    private fun upgradePushAccountExpiry(c: Core) {
+        for (account in c.accountList) {
+            val params = account.params
+            if (!params.pushNotificationAllowed || params.expires >= PUSH_REGISTER_EXPIRES) continue
+            val newParams = params.clone()
+            newParams.expires = PUSH_REGISTER_EXPIRES
+            account.params = newParams
+            Log.i(TAG, "push account expiry raised to $PUSH_REGISTER_EXPIRES s")
+        }
     }
 
     /** Back on screen: re-register at once so the status and outgoing calls work immediately. */
@@ -228,6 +250,7 @@ object PhoneManager {
             params.serverAddress = proxy
             params.isOutboundProxyEnabled = true
             params.pushNotificationAllowed = true
+            params.expires = PUSH_REGISTER_EXPIRES
         } else {
             // Direct registration to the PBX. No push: incoming calls only
             // while the app is running.
