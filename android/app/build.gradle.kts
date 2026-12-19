@@ -75,8 +75,10 @@ kotlin {
 }
 
 dependencies {
-    // Same SDK line as iOS (linphonesw 5.5.36).
-    implementation("org.linphone:linphone-sdk-android:5.5.36")
+    // Same SDK line as iOS (5.5). Android patch numbers differ from iOS ones,
+    // so take the newest 5.5.x published on download.linphone.org (as the
+    // Linphone Android app does).
+    implementation("org.linphone:linphone-sdk-android:5.5.+")
     implementation("androidx.core:core-ktx:1.16.0")
     // FCM. Linphone's own FirebaseMessaging service picks the token up.
     implementation(platform("com.google.firebase:firebase-bom:35.1.0"))

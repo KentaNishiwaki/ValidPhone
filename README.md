@@ -5,7 +5,7 @@ Valid Code 株式会社の SIP ソフトフォンアプリ(iOS / Android)。
 - 任意の PBX(FreePBX / Asterisk / クラウドPBX など)の内線として登録
 - 「アプリを閉じていても着信する」をオンにすると、Valid Code のプッシュ中継サーバー
   (Flexisip、既定は「SIPサーバー:5070」、例 `pbx.validcode.jp:5070`、変更可)経由で登録し、プッシュ(iOS: VoIP プッシュ + CallKit、Android: FCM + 全画面の着信通知)で着信
-- 画面は Flutter、通話処理は iOS が Swift(Linphone SDK 5.5.36 / CallKit / PushKit)、Android が Kotlin(Linphone SDK 5.5.36 / FCM)
+- 画面は Flutter、通話処理は iOS が Swift(Linphone SDK 5.5.36 / CallKit / PushKit)、Android が Kotlin(Linphone SDK 5.5 系の最新 / FCM)
 
 ## 構成
 
