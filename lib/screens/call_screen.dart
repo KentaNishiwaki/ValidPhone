@@ -22,7 +22,8 @@ import 'package:flutter/material.dart';
 import '../phone/phone_service.dart';
 import 'dialpad.dart';
 
-/// In-app call screen. CallKit also shows the system call UI; this screen
+/// In-app call screen. CallKit (iOS) / the call notification (Android) also
+/// show the system call UI; this screen
 /// is what the user sees when they open the app during a call.
 class CallScreen extends StatefulWidget {
   const CallScreen({super.key, required this.phone});

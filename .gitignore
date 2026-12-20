@@ -48,6 +48,11 @@ app.*.map.json
 .widget_preview/
 
 # Secrets: never commit certificates, keys, provisioning profiles or passwords
+# Firebase config of Valid Code's project and Play upload keys (Android)
+/android/app/google-services.json
+/android/key.properties
+*.jks
+*.keystore
 *.p12
 *.p8
 *.pem

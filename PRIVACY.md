@@ -33,11 +33,15 @@ Valid Code Co., Ltd.(以下「当社」)は、SIP 内線電話アプリ「ValidP
 
 これらのサーバーは利用者または利用者の所属組織が管理するものであり、その情報の取り扱いは各サーバーの管理者の方針に従います。当社が運用するサーバー(pbx.validcode.jp など)を利用する場合、当社は通話の接続とプッシュ通知の送信のためだけにこれらの情報を処理し、他の目的には使用しません。
 
+プッシュ通知は、iPhone / iPad では Apple Push Notification service、Android では Google の Firebase Cloud Messaging を通じて届きます。プッシュ通知のトークンはこれらのサービスが発行し、通知の配信のためだけに使われます。通知の中身は着信の合図のみで、通話の音声は含みません。
+
 ### 4. 端末の機能へのアクセス
 
 - マイク: 通話の音声を相手に送るためだけに使用します。
 - カメラ: ビデオ通話で映像を送る場合にのみ使用します(現在のバージョンでは使用しません)。
 - 通知(VoIP プッシュ): アプリを閉じているときに着信を知らせるために使用します。
+- 通知の表示・全画面表示(Android): 着信をロック画面に表示し、通話中であることを表示するために使用します。
+- Bluetooth(Android): Bluetooth ヘッドセットで通話するためだけに使用します。
 
 ### 5. 第三者への提供
 
@@ -87,11 +91,15 @@ To make and receive calls, the App sends the following to the SIP server (PBX) y
 
 These servers are operated by you or your organization, and their handling of information follows their operators' policies. If you use a server operated by us (such as pbx.validcode.jp), we process this information only to connect calls and deliver push notifications, and for no other purpose.
 
+Push notifications are delivered through Apple Push Notification service on iPhone / iPad and through Google Firebase Cloud Messaging on Android. The push token is issued by these services and is used only to deliver notifications. A notification only signals an incoming call and never contains call audio.
+
 ### 4. Device permissions
 
 - Microphone: used only to send your voice during calls.
 - Camera: used only to send video in a video call (not used in the current version).
 - Notifications (VoIP push): used to alert you of incoming calls while the App is closed.
+- Notifications and full-screen display (Android): used to show incoming calls on the lock screen and to show an ongoing call.
+- Bluetooth (Android): used only to talk through a Bluetooth headset.
 
 ### 5. Sharing with third parties
 
