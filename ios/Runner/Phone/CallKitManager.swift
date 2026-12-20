@@ -73,6 +73,19 @@ final class CallKitManager: NSObject {
     }
   }
 
+  /// For a VoIP push that cannot be taken (already in a call): iOS still
+  /// requires it to be reported, so report it and end it right away.
+  func reportIncomingAndEnd() {
+    let uuid = UUID()
+    let update = CXCallUpdate()
+    update.remoteHandle = CXHandle(type: .generic, value: "ValidPhone")
+    update.hasVideo = false
+    provider.reportNewIncomingCall(with: uuid, update: update) { [provider] error in
+      if let error = error { NSLog("[ValidPhone] busy push report error: \(error)") }
+      provider.reportCall(with: uuid, endedAt: nil, reason: .unanswered)
+    }
+  }
+
   /// Replace the placeholder caller shown at push time with the real caller.
   func updateIncoming(handle: String, displayName: String?) {
     guard let uuid = currentUUID else { return }
