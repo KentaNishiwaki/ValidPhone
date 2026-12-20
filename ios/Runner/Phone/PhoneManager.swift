@@ -70,6 +70,15 @@ final class PhoneManager {
   /// Apple Developer Team ID of VALID CODE CO., LTD (pn-param = TEAMID.bundleid.voip)
   static let teamId = "K3R6HUBW68"
 
+  /// REGISTER expiry for push relay accounts: 7 days.
+  /// iOS suspends the app soon after it leaves the screen, so it cannot
+  /// refresh its registration while closed. With Linphone's default of
+  /// 3600 s the PBX dropped the contact after about an hour and closed apps
+  /// stopped ringing. Linphone's own iOS app uses a long expiry for the same
+  /// reason. The PBX must accept it (FreePBX: extension > Advanced >
+  /// Maximum Expiration, default 7200).
+  static let pushRegisterExpires = 604800
+
   private(set) var core: Core!
   private var coreDelegate: CoreDelegate!
   let callKit = CallKitManager()
@@ -126,6 +135,7 @@ final class PhoneManager {
     core.addDelegate(delegate: coreDelegate)
 
     do { try core.start() } catch { NSLog("[ValidPhone] core.start failed: \(error)") }
+    upgradePushAccountExpiry()
 
     // iOS suspends the app (and its SIP socket) shortly after it leaves the
     // screen. Incoming calls then arrive by VoIP push (push relay mode).
@@ -135,6 +145,19 @@ final class PhoneManager {
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
     ) { [weak self] _ in
       self?.onEnterForeground()
+    }
+  }
+
+  /// Accounts saved by build 2 and earlier registered for 3600 s.
+  /// Raise the expiry without asking the user to save the account again.
+  private func upgradePushAccountExpiry() {
+    for account in core.accountList {
+      guard let params = account.params, params.pushNotificationAllowed,
+            params.expires < PhoneManager.pushRegisterExpires,
+            let newParams = params.clone() else { continue }
+      newParams.expires = PhoneManager.pushRegisterExpires
+      account.params = newParams
+      NSLog("[ValidPhone] push account expiry raised to \(PhoneManager.pushRegisterExpires) s")
     }
   }
 
@@ -179,6 +202,7 @@ final class PhoneManager {
       params.remotePushNotificationAllowed = false
       params.pushNotificationConfig?.provider = PhoneManager.apnsProvider
       params.pushNotificationConfig?.teamId = PhoneManager.teamId
+      params.expires = PhoneManager.pushRegisterExpires
     } else {
       // Direct registration to the PBX. No push: incoming calls only while
       // the app is running.
@@ -401,9 +425,24 @@ final class PhoneManager {
     switch state {
     case .PushIncomingReceived:
       // App woken by push: the INVITE has not arrived yet.
+      // Every VoIP push must be reported to CallKit. If it is not, iOS
+      // kills the app and, after repeated misses, stops delivering VoIP
+      // pushes to it altogether (closed app no longer rings).
+      if let previous = currentCall, previous !== call, PhoneManager.isFinished(previous) {
+        // A call that ended without us seeing its end state: do not let it
+        // block the new one.
+        NSLog("[ValidPhone] clearing stale call (\(previous.state))")
+        callKit.reportEnded(remote: true)
+        currentCall = nil
+      }
       if currentCall == nil {
         currentCall = call
         callKit.reportIncoming(handle: "ValidPhone", displayName: nil)
+      } else if currentCall !== call {
+        // Busy: show it to CallKit and end it at once, then decline.
+        callKit.reportIncomingAndEnd()
+        try? call.decline(reason: .Busy)
+        return
       }
     case .IncomingReceived:
       if currentCall == nil || currentCall === call || callKit.waitingForInvite {
@@ -436,6 +475,10 @@ final class PhoneManager {
     if call === currentCall || state == .Released || state == .End {
       emitCall(call: call, state: state, message: message)
     }
+  }
+
+  static func isFinished(_ call: Call) -> Bool {
+    call.state == .End || call.state == .Released || call.state == .Error
   }
 
   func callInfo() -> [String: Any] {
