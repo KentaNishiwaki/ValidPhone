@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "ValidPhone";
+"NSMicrophoneUsageDescription" = "通話の音声を送るためにマイクを使用します。";
+"NSCameraUsageDescription" = "ビデオ通話で映像を送る場合にカメラを使用します。";
