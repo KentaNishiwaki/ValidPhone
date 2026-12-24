@@ -375,6 +375,11 @@ object PhoneManager {
         }
         val token = params.pushNotificationConfig?.prid ?: core.pushNotificationConfig?.prid
         if (!core.isPushNotificationAvailable || token.isNullOrEmpty()) return "noToken"
+        // On Android the contact the SDK reports does not always carry the
+        // pn-* parameters even though the REGISTER sent them (FreePBX shows
+        // the contact through Flexisip and push calls arrive). Registered
+        // through the relay with an FCM token is therefore treated as ready.
+        if (account.state == RegistrationState.Ok) return "ready"
         return "pending"
     }
 
