@@ -61,9 +61,15 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            // Linphone uses JNI + reflection; keep the code as is.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 shrinks and obfuscates the app code (Google Play warns when
+            // it is off). Linphone is called from native code over JNI, so
+            // its classes are kept as they are: see proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
