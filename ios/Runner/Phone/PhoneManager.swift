@@ -70,14 +70,17 @@ final class PhoneManager {
   /// Apple Developer Team ID of VALID CODE CO., LTD (pn-param = TEAMID.bundleid.voip)
   static let teamId = "K3R6HUBW68"
 
-  /// REGISTER expiry for push relay accounts: 7 days.
+  /// REGISTER expiry for push relay accounts: 10 years, i.e. practically never.
+  /// SIP has no "no expiry" value, and a phone used for e.g. nurse calls must
+  /// still ring after being left untouched for a long time.
   /// iOS suspends the app soon after it leaves the screen, so it cannot
   /// refresh its registration while closed. With Linphone's default of
   /// 3600 s the PBX dropped the contact after about an hour and closed apps
   /// stopped ringing. Linphone's own iOS app uses a long expiry for the same
   /// reason. The PBX must accept it (FreePBX: extension > Advanced >
-  /// Maximum Expiration, default 7200).
-  static let pushRegisterExpires = 604800
+  /// Maximum Expiration, default 7200), and so must Flexisip
+  /// (module::Registrar max-expires, default 86400). The shortest one wins.
+  static let pushRegisterExpires = 315_360_000
 
   private(set) var core: Core!
   private var coreDelegate: CoreDelegate!
@@ -148,7 +151,7 @@ final class PhoneManager {
     }
   }
 
-  /// Accounts saved by build 2 and earlier registered for 3600 s.
+  /// Accounts saved by earlier builds registered for 3600 s or 7 days.
   /// Raise the expiry without asking the user to save the account again.
   private func upgradePushAccountExpiry() {
     for account in core.accountList {

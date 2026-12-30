@@ -97,10 +97,12 @@ object PhoneManager {
      * Registration lifetime (seconds) for push-relay accounts. Once the
      * process is stopped the app cannot refresh its registration, so with
      * Linphone's default 3600 the PBX drops the contact after an hour and
-     * push calls stop. Same value as iOS. The PBX must accept it (FreePBX:
-     * extension > Advanced > Maximum Expiration, default 7200).
+     * push calls stop. 10 years, i.e. practically never: SIP has no "no
+     * expiry" value. Same value as iOS. The PBX (FreePBX: extension >
+     * Advanced > Maximum Expiration, default 7200) and Flexisip
+     * (module::Registrar max-expires, default 86400) must accept it.
      */
-    const val PUSH_REGISTER_EXPIRES = 604800
+    const val PUSH_REGISTER_EXPIRES = 315_360_000
 
     lateinit var context: Context
         private set
